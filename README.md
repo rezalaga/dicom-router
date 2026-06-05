@@ -273,6 +273,29 @@ Sesuaikan:
 sesuai kredensial dan URL SIMGOS masing-masing.
 
 ---
+## 3.4 acn_last.txt
+
+Buat file:
+
+```bash
+nano acn_last.txt
+```
+
+Isi:
+
+```text
+26051900001
+```
+
+Alternatif:
+
+```bash
+echo "26051900001" > acn_last.txt
+```
+
+File ini digunakan oleh service `dicom-mover` sebagai penanda ACN terakhir yang telah diproses.
+
+---
 
 # 4. Menjalankan Container
 
@@ -455,3 +478,207 @@ Jangan pernah mengunggah:
 * File log produksi
 
 ke repository publik.
+
+
+# Lampiran (Opsional) - Modifikasi query.sql pada DICOM Mover
+
+Secara default, container `dicom-mover` menyimpan file query SQL di dalam container pada lokasi:
+
+```bash
+/app/query.sql
+```
+
+Untuk melihat isi query yang sedang digunakan:
+
+```bash
+docker exec -it dicom-mover bash
+
+cd /app
+
+cat query.sql
+```
+
+Contoh query bawaan:
+
+```sql
+SELECT sr.refId
+FROM service_request sr
+JOIN layanan.tindakan_medis tm ON sr.refId = tm.ID
+WHERE tm.TANGGAL >= ':START_DATE'
+  AND tm.TANGGAL < CONCAT(CURDATE(), ' 00:00:00')
+  AND tm.STATUS = 1
+  AND sr.refId > ':LAST_ACN'
+  AND sr.identifier LIKE '%ACSN%'
+  AND NOT sr.id IS NULL
+ORDER BY sr.refId ASC
+LIMIT :LIMIT;
+```
+
+## Keterangan Parameter
+
+Parameter berikut akan diganti otomatis oleh aplikasi saat runtime:
+
+| Parameter     | Keterangan                                       |
+| ------------- | ------------------------------------------------ |
+| `:START_DATE` | Tanggal awal pencarian dari file `.env`          |
+| `:LAST_ACN`   | Nomor ACN terakhir yang telah diproses           |
+| `:LIMIT`      | Jumlah maksimal data yang diproses setiap siklus |
+
+---
+
+## Edit Query Langsung di Container
+
+Masuk ke container:
+
+```bash
+docker exec -it dicom-mover bash
+```
+
+Lihat isi query:
+
+```bash
+cat /app/query.sql
+```
+
+> **Catatan**
+>
+> Image `dicom-mover` tidak menyediakan editor seperti `nano` atau `vim`, sehingga file `query.sql` tidak dapat diedit langsung dari dalam container.
+
+Untuk mengubah query, gunakan salah satu metode berikut.
+
+### Metode 1 (Disarankan) - Mount query.sql dari Host
+
+Buat file `query.sql` di server host:
+
+```bash
+nano query.sql
+```
+
+Tambahkan volume pada service `dicom-mover`:
+
+```yaml
+dicom-mover:
+  image: git.simpel.web.id:5050/pub/dicom-mover/dicom-mover:1.0.0
+
+  volumes:
+    - ./acn_last.txt:/app/acn_last.txt
+    - ./logs:/app/logs
+    - ./query.sql:/app/query.sql
+```
+
+Kemudian restart container:
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+Verifikasi:
+
+```bash
+docker exec -it dicom-mover cat /app/query.sql
+```
+
+### Metode 2 - Menyalin File ke Container
+
+Edit file di host:
+
+```bash
+nano query.sql
+```
+
+Kemudian salin ke container:
+
+```bash
+docker cp query.sql dicom-mover:/app/query.sql
+```
+
+Restart container:
+
+```bash
+docker restart dicom-mover
+```
+
+Verifikasi:
+
+```bash
+docker exec -it dicom-mover cat /app/query.sql
+```
+
+
+---
+
+## Contoh Query 4 Hari Terakhir
+
+Jika ingin membatasi pencarian hanya 4 hari terakhir:
+
+```sql
+SELECT sr.refId
+FROM service_request sr
+JOIN layanan.tindakan_medis tm ON sr.refId = tm.ID
+WHERE tm.TANGGAL >= ':START_DATE'
+  AND tm.TANGGAL < STR_TO_DATE(
+        CONCAT(
+            DATE_SUB(CURDATE(), INTERVAL 4 DAY),
+            ' 00:00:00'
+        ),
+        '%Y-%m-%d %H:%i:%s'
+      )
+  AND tm.STATUS = 1
+  AND sr.refId > ':LAST_ACN'
+  AND sr.identifier LIKE '%ACSN%'
+  AND NOT sr.id IS NULL
+ORDER BY sr.refId ASC
+LIMIT :LIMIT;
+```
+
+---
+
+## Menyimpan Query di Host (Disarankan)
+
+Perubahan yang dilakukan langsung di dalam container akan hilang apabila image diperbarui atau container dibuat ulang.
+
+Agar query tetap tersimpan, buat file `query.sql` di server:
+
+```bash
+nano query.sql
+```
+
+Kemudian tambahkan volume pada service `dicom-mover`:
+
+```yaml
+dicom-mover:
+  image: git.simpel.web.id:5050/pub/dicom-mover/dicom-mover:1.0.0
+
+  volumes:
+    - ./acn_last.txt:/app/acn_last.txt
+    - ./logs:/app/logs
+    - ./query.sql:/app/query.sql
+```
+
+Setelah itu jalankan ulang:
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+Dengan metode ini, setiap perubahan pada `query.sql` akan tetap tersimpan meskipun container diperbarui atau dibuat ulang.
+
+---
+
+## Verifikasi Query yang Digunakan
+
+Masuk ke container:
+
+```bash
+docker exec -it dicom-mover bash
+```
+
+Periksa isi file:
+
+```bash
+cat /app/query.sql
+```
+
+Pastikan query yang tampil sesuai dengan file yang ada di host server.
