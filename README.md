@@ -1,17 +1,26 @@
-# SATUSEHAT DICOM Router Deployment (Docker)
+# SATUSEHAT DICOM Router Deployment
 
-Panduan instalasi SATUSEHAT DICOM Router menggunakan Docker Engine pada CentOS / AlmaLinux / Rocky Linux.
+Panduan instalasi SATUSEHAT DICOM Router menggunakan Docker pada CentOS, AlmaLinux, atau Rocky Linux.
 
-## Prasyarat
+## Arsitektur
 
-* Server Linux (CentOS 9 Stream, AlmaLinux 9, Rocky Linux 9)
+Deployment ini terdiri dari tiga container:
+
+| Container    | Fungsi                                                  |
+| ------------ | ------------------------------------------------------- |
+| dicom-router | Router DICOM SATUSEHAT                                  |
+| dicom-mover  | Mengirim studi DICOM dari PACS/DCM4CHEE ke DICOM Router |
+| portainer    | Monitoring dan manajemen container Docker               |
+
+---
+
+# Prasyarat
+
+* CentOS 9 Stream / AlmaLinux 9 / Rocky Linux 9
 * Akses root atau sudo
-* Firewall dapat membuka port yang diperlukan
-* Kredensial SATUSEHAT:
-
-  * Organization ID
-  * Client ID
-  * Secret Key
+* Kredensial SATUSEHAT
+* PACS/DCM4CHEE yang dapat diakses dari server
+* Firewall dapat membuka port yang dibutuhkan
 
 ---
 
@@ -23,18 +32,18 @@ Panduan instalasi SATUSEHAT DICOM Router menggunakan Docker Engine pada CentOS /
 sudo dnf -y install dnf-plugins-core
 
 sudo dnf config-manager \
-    --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+  --add-repo https://download.docker.com/linux/centos/docker-ce.repo
 ```
 
 ## Install Docker
 
 ```bash
 sudo dnf install -y \
-    docker-ce \
-    docker-ce-cli \
-    containerd.io \
-    docker-buildx-plugin \
-    docker-compose-plugin
+  docker-ce \
+  docker-ce-cli \
+  containerd.io \
+  docker-buildx-plugin \
+  docker-compose-plugin
 ```
 
 ## Aktifkan Docker
@@ -66,14 +75,16 @@ Struktur direktori:
 ```text
 /opt/dicom-router
 ├── docker-compose.yml
-├── .env
 ├── router.conf
-└── incoming/
+├── .env
+├── acn_last.txt
+├── logs/
+└── .gitignore
 ```
 
 ---
 
-# 3. Buat File Konfigurasi
+# 3. Membuat File Konfigurasi
 
 ## 3.1 docker-compose.yml
 
@@ -83,19 +94,16 @@ Buat file:
 nano docker-compose.yml
 ```
 
-Isi:
+Isi file:
 
 ```yaml
-version: "3.8"
+version: '3.8'
 
 services:
-  dicom-router:
+  dicom:
     image: registry.dto.kemkes.go.id/pub/dicom-router:latest
     container_name: dicom-router
     restart: always
-
-    env_file:
-      - .env
 
     ports:
       - "11112:11112"
@@ -103,7 +111,6 @@ services:
 
     volumes:
       - ./router.conf:/app/router.conf
-      - ./incoming:/in
 
     networks:
       - dicom-network
@@ -124,6 +131,20 @@ services:
     networks:
       - dicom-network
 
+  dicom-mover:
+    image: git.simpel.web.id:5050/pub/dicom-mover/dicom-mover:1.0.0
+    container_name: dicom-mover
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./acn_last.txt:/app/acn_last.txt
+      - ./logs:/app/logs
+
+    network_mode: bridge
+
 volumes:
   portainer_data:
 
@@ -134,42 +155,60 @@ networks:
 
 ---
 
-## 3.2 .env.copy
+## 3.2 .env
 
 Buat file:
 
 ```bash
-nano .env.copy
+nano .env
 ```
 
-Isi:
+Isi file:
 
 ```env
-# ==================================
-# SATUSEHAT CREDENTIAL
-# ==================================
-ORG_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-CLIENT_ID=xxxxxxxxxxxxxxxxxxxxxxxx
-SECRET_KEY=xxxxxxxxxxxxxxxxxxxxxxxx
+# ================================
+# KONFIGURASI DATABASE MYSQL
+# ================================
+DB_HOST="192.168.137.2"
+DB_PORT="3306"
+DB_NAME="kemkes-ihs"
+DB_USER="dicom-router"
+DB_PASS="secret"
 
-# ==================================
-# WEBHOOK SIMGOS
-# ==================================
-SIMGOS_URL=http://IP_SIMGOS/webservice/kemkes/ihs/imagingstudy/webhook
-SIMGOS_USER=admin
-SIMGOS_PASSWORD=123456
+START_DATE="2026-01-01 00:00:00"
+LAST_FILE="acn_last.txt"
 
-# ==================================
-# PACS / DCM4CHEE
-# ==================================
-CALLING_AE=DCM4CHEE
+# ================================
+# KONFIGURASI DCM4CHEE / PACS
+# ================================
+SRC_AE="DCM4CHEE"
+SRC_HOST="192.168.12.44"
+SRC_PORT="11112"
+DEST_AE="DCMROUTER"
+
+# ================================
+# QUERY FILE AND LIMIT
+# ================================
+SQL_FILE=query.sql
+QUERY_LIMIT=10
+
+DRY_RUN=false
+RETRY_MAX=3
+SLEEP_BETWEEN=5
+LOG_ENABLED=false
+LOG_DIR=/app/logs
 ```
 
-Salin menjadi file `.env`:
+Keterangan:
 
-```bash
-cp .env.copy .env
-```
+| Parameter   | Keterangan                         |
+| ----------- | ---------------------------------- |
+| DB_HOST     | IP Database SIMGOS                 |
+| DB_NAME     | Database Integrasi SATUSEHAT       |
+| SRC_AE      | AE Title PACS/DCM4CHEE             |
+| SRC_HOST    | IP PACS/DCM4CHEE                   |
+| DEST_AE     | AE Title DICOM Router              |
+| QUERY_LIMIT | Jumlah data diproses setiap siklus |
 
 ---
 
@@ -181,7 +220,7 @@ Buat file:
 nano router.conf
 ```
 
-Isi:
+Isi file:
 
 ```ini
 [satusehat]
@@ -207,35 +246,55 @@ auto_delete_incoming = true
 
 [satusehat.default]
 organization_id = ORG_ID
-client_key = CLIENT_ID
-secret_key = SECRET_KEY
+client_key = {secret}
+secret_key = {secret}
 calling_ae_title = DCM4CHEE
 
 [satusehat.microdicom]
 organization_id = ORG_ID
-client_key = CLIENT_ID
-secret_key = SECRET_KEY
+client_key = {secret}
+secret_key = {secret}
 calling_ae_title = MICRODICOM
 
 [satusehat.dicomsend]
 organization_id = ORG_ID
-client_key = CLIENT_ID
-secret_key = SECRET_KEY
+client_key = {secret}
+secret_key = {secret}
 calling_ae_title = DCMSEND
 ```
+
+Sesuaikan:
+
+* `organization_id`
+* `client_key`
+* `secret_key`
+* `webhook_url`
+
+sesuai kredensial dan URL SIMGOS masing-masing.
 
 ---
 
 # 4. Menjalankan Container
 
+Jalankan seluruh service:
+
 ```bash
-sudo docker compose up -d
+docker compose up -d
 ```
 
 Verifikasi:
 
 ```bash
-sudo docker ps
+docker ps
+```
+
+Contoh hasil:
+
+```text
+CONTAINER ID   NAMES
+xxxxxxxxxxxx   dicom-router
+xxxxxxxxxxxx   dicom-mover
+xxxxxxxxxxxx   portainer
 ```
 
 ---
@@ -272,82 +331,127 @@ sudo firewall-cmd --list-ports
 
 # 6. Monitoring Menggunakan Portainer
 
-Akses:
+Akses melalui browser:
 
 ```text
 http://IP_SERVER:9000
 ```
 
-Pada akses pertama:
+Langkah pertama:
 
 1. Buat akun administrator.
 2. Pilih Docker Environment.
 3. Hubungkan ke Docker lokal.
-4. Monitoring container `dicom-router`.
+4. Monitoring container:
+
+   * dicom-router
+   * dicom-mover
 
 ---
 
-# 7. Verifikasi DICOM Router
+# 7. Verifikasi Service
 
-Cek log:
+Cek status container:
 
 ```bash
-sudo docker logs -f dicom-router
+docker ps
 ```
 
-Pastikan service berjalan normal dan mendengarkan pada port berikut:
+Cek log DICOM Router:
 
-| Service              | Port  |
-| -------------------- | ----- |
-| DICOM Listener       | 11112 |
-| HTTP API             | 8080  |
-| Portainer UI         | 9000  |
-| Portainer Edge Agent | 8000  |
+```bash
+docker logs -f dicom-router
+```
+
+Cek log DICOM Mover:
+
+```bash
+docker logs -f dicom-mover
+```
+
+Cek port yang aktif:
+
+```bash
+ss -tulpn | grep -E '11112|8080|9000'
+```
+
+---
+
+# Restart Policy
+
+| Container    | Restart Policy |
+| ------------ | -------------- |
+| dicom-router | always         |
+| portainer    | always         |
+| dicom-mover  | unless-stopped |
+
+Penjelasan:
+
+* `always` → otomatis hidup kembali setelah reboot server atau crash.
+* `unless-stopped` → otomatis hidup kembali kecuali sebelumnya dihentikan secara manual oleh administrator.
+
+---
+
+# Update Container
+
+Pull image terbaru:
+
+```bash
+docker compose pull
+```
+
+Restart service:
+
+```bash
+docker compose up -d
+```
 
 ---
 
 # Troubleshooting
 
-## Restart Container
+### Melihat seluruh container
 
 ```bash
-sudo docker compose restart
+docker ps -a
 ```
 
-## Stop Container
+### Restart seluruh service
 
 ```bash
-sudo docker compose down
+docker compose restart
 ```
 
-## Update Image
+### Menghentikan seluruh service
 
 ```bash
-sudo docker compose pull
-sudo docker compose up -d
+docker compose down
 ```
 
-## Cek Log
+### Melihat log realtime
 
 ```bash
-sudo docker logs -f dicom-router
-```
-
-## Cek Port Listening
-
-```bash
-sudo ss -tulpn | grep -E '11112|8080|9000'
+docker logs -f dicom-router
+docker logs -f dicom-mover
 ```
 
 ---
 
 # Keamanan
 
-Tambahkan file `.env` ke `.gitignore` agar kredensial SATUSEHAT tidak ikut terunggah ke GitHub.
-
-Contoh `.gitignore`:
+Tambahkan file berikut ke `.gitignore`:
 
 ```gitignore
 .env
-incoming/
+logs/*
+acn_last.txt
 ```
+
+Jangan pernah mengunggah:
+
+* Client Key SATUSEHAT
+* Secret Key SATUSEHAT
+* Password Database
+* File log produksi
+
+ke repository publik.
