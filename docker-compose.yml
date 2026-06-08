@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  dicom:
+    image: registry.dto.kemkes.go.id/pub/dicom-router:latest
+    container_name: dicom-router
+    restart: always
+
+    ports:
+      - "11112:11112"
+      - "8080:8080"
+
+    volumes:
+      - ./router.conf:/app/router.conf
+
+    networks:
+      - dicom-network
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    restart: always
+
+    ports:
+      - "9000:9000"
+      - "8000:8000"
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+    networks:
+      - dicom-network
+
+  dicom-mover:
+    image: git.simpel.web.id:5050/pub/dicom-mover/dicom-mover:1.0.0
+    container_name: dicom-mover
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    volumes:
+      # - ./acn_last.txt:/app/acn_last.txt
+      # - ./query.sql:/app/query.sql
+      - ./logs:/app/logs
+
+    network_mode: bridge
+
+volumes:
+  portainer_data:
+
+networks:
+  dicom-network:
+    driver: bridge
