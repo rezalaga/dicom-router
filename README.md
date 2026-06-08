@@ -2,6 +2,29 @@
 
 Panduan instalasi SATUSEHAT DICOM Router menggunakan Docker pada CentOS, AlmaLinux, atau Rocky Linux.
 
+## Sumber Referensi
+
+Implementasi pada repository ini mengacu pada dokumentasi resmi SATUSEHAT Platform untuk integrasi DICOM Router serta proyek pendukung DICOM Mover yang digunakan untuk otomatisasi pengiriman studi DICOM dari PACS/DCM4CHEE ke DICOM Router.
+
+### SATUSEHAT DICOM Router
+
+Dokumentasi resmi DICOM Router SATUSEHAT oleh Digital Transformation Office (DTO) Kementerian Kesehatan Republik Indonesia:
+
+* [Instalasi DICOM Router SATUSEHAT](https://satusehat.kemkes.go.id/platform/docs/id/dicom-system/install-dicom/)
+* [Setup DICOM Router Menggunakan Docker](https://satusehat.kemkes.go.id/platform/docs/id/dicom-system/docker-dicom/)
+* [Arsitektur DICOM Router SATUSEHAT](https://satusehat.kemkes.go.id/platform/docs/id/dicom-system/architecture/)
+* [Dokumentasi Sistem DICOM SATUSEHAT](https://satusehat.kemkes.go.id/platform/docs/id/dicom-system/)
+
+Dokumentasi tersebut menjelaskan proses instalasi, konfigurasi, arsitektur, dan alur pengiriman data radiologi melalui DICOM Router menuju ekosistem SATUSEHAT.
+
+### DICOM Mover
+
+Repository DICOM Mover yang digunakan pada panduan ini:
+
+* [DICOM Mover Repository](https://git.simpel.web.id/pub/dicom-mover/?utm_source=chatgpt.com)
+
+DICOM Mover dikembangkan untuk membantu proses pengambilan daftar pemeriksaan dari database SIMRS dan melakukan pengiriman studi DICOM dari PACS/DCM4CHEE menuju DICOM Router secara otomatis.
+
 ## Arsitektur
 
 Deployment ini terdiri dari tiga container:
@@ -682,3 +705,15 @@ cat /app/query.sql
 ```
 
 Pastikan query yang tampil sesuai dengan file yang ada di host server.
+
+## Acknowledgements
+
+This project would not be possible without the following upstream projects:
+
+- SATUSEHAT DICOM Router  
+  Source: DTO (Digital Transformation Office), Ministry of Health Republic of Indonesia  
+  https://satusehat.kemkes.go.id/platform/docs/id/dicom-system/install-dicom/
+
+- DICOM Mover  
+  Source: SIMpel Development Team, Ministry of Health Republic of Indonesia  
+  https://git.simpel.web.id/pub/dicom-mover/
